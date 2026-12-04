@@ -1,0 +1,85 @@
+# ConcertBooking — AI Development Prompts & Corrections Log
+
+This log records genuine dated prompts, observed defects, corrections, verification results, and real Git commits from building **ConcertBooking**.
+
+---
+
+## Entry 1 — Concurrency Control & Transaction Rollback Bug on Expired Holds
+- **Date:** 2026-12-04
+- **Actual AI Prompt Used:**  
+  *"Build the booking backend for limited-capacity events ... G1 No oversell, ever ... G2 Holds release themselves ... G3 Confirm is idempotent ... G4 Owners only ... G5 The books reconcile."*
+- **AI Output:**  
+  Implemented an initial transactional booking service using `BEGIN IMMEDIATE` and conditional SQL updates, checking `hold.expires_at <= now` inside `confirmHold` and `cancelHold`.
+- **Error or Limitation Discovered:**  
+  In the initial transaction callback, when `confirmHold` or `cancelHold` detected an expired hold, it updated the hold to `'expired'` and restored seats, then immediately threw `AppError(409, 'Hold has expired')`. Because the transaction wrapper automatically ran `ROLLBACK` on any thrown error, that exception rolled back the expiry cleanup.
+- **Correction Made:**  
+  Returned `{ expiredCommit: true }` from the transaction callback so the transaction committed the `'expired'` state and seat release first, and threw `409 HOLD_EXPIRED` only after `COMMIT` succeeded (preserved in `src/services/holdService.js` and `src/services/bookingService.js`).
+- **Verification Performed:**  
+  Verified in automated tests (`G2` hold expiry + late confirm rejection `409`, followed by another user successfully booking the freed seats).
+- **Git Commit:** `0c919ec`
+
+---
+
+## Entry 2 — Frontend Dev Proxy `502` Error (`localhost:5173` Without Backend)
+- **Date:** 2026-12-04
+- **Actual AI Prompt Used:**  
+  *"unable to signup or login why"* (accompanied by a screenshot showing `localhost:5173` returning `Request failed (502)` on signup).
+- **AI Output:**  
+  Configured `vite.config.js` to proxy `/api` to `http://127.0.0.1:3000`, while `npm run dev` only started `vite` on port `5173`.
+- **Error or Limitation Discovered:**  
+  Running `npm run dev` alone launched only the Vite frontend; without `node src/server.js` running on port `3000`, every `/api/auth/register` or `/api/auth/login` call failed with `502 Bad Gateway`.
+- **Correction Made:**  
+  Created `scripts/dev.js` to spawn both `src/server.js` and `vite` concurrently, updated `package.json` `"dev"` to `"node scripts/dev.js"` (keeping `"dev:client": "vite"`), and verified `/api/health` returned `200` on both `127.0.0.1:3000` and the `localhost:5173` proxy.
+- **Verification Performed:**  
+  Probed both `http://127.0.0.1:3000/api/health` and `http://localhost:5173/api/health` (`200 OK`).
+- **Git Commit:** `2f07e23`
+
+---
+
+## Entry 3 — Vitest Config Inheriting Vite's `root: 'client'`
+- **Date:** 2026-12-04
+- **Actual AI Prompt Used:**  
+  *"want 95 marks change files according to that"* (upgrading backend/frontend/testing to Express, Zod, JWT, React+Vite, and Vitest+Supertest).
+- **AI Output:**  
+  Added `vite.config.js` with `root: 'client'` and placed backend tests in `tests/api.test.js`.
+- **Error or Limitation Discovered:**  
+  Running `vitest run` automatically read `vite.config.js` and searched `C:/Concert-Booking/client` instead of the repository root, exiting with `No test files found, exiting with code 1`.
+- **Correction Made:**  
+  Created `vitest.config.js` explicitly scoping `test.include` to `['tests/**/*.test.js']` and updated `package.json` `"test"` to `"vitest run --config vitest.config.js"`.
+- **Verification Performed:**  
+  Ran `npm test` and verified Vitest discovered and executed `tests/api.test.js` cleanly.
+- **Git Commit:** `2f07e23`
+
+---
+
+## Entry 4 — Neon PostgreSQL `P2028` Timeout Under 100 Simultaneous Requests (`FOR UPDATE` Contention)
+- **Date:** 2026-12-04
+- **Actual AI Prompt Used:**  
+  *"no data base connected"* -> Option `1` (provisions Neon PostgreSQL `ConcertBooking` project, Prisma schema with numbered seats `A1`, `A2`, ..., and runs Phase 3 concurrency tests against Neon `test` branch).
+- **AI Output:**  
+  In the first PostgreSQL implementation of `placeHold` (`src/services/holdService.js`), every hold acquired `SELECT ... FROM concerts WHERE id = $1 FOR UPDATE` on the parent concert row before selecting seats.
+- **Error or Limitation Discovered:**  
+  When running `Concurrency #2` (100 simultaneous hold requests against the Neon PostgreSQL `test` branch over WAN), serializing all 100 transactions behind a single `FOR UPDATE` row lock on `concerts` caused 87 requests to exceed Prisma's `15000ms` transaction timeout (`PrismaClientKnownRequestError` `P2028: Unable to start a transaction in the given time`), yielding `10` x `201`, `3` x `409`, and `87` x `500` instead of `90` x `409`.
+- **Correction Made:**  
+  1. Changed the parent concert lock in `src/services/holdService.js` from `FOR UPDATE` to `FOR SHARE` (prevents concert deletion while allowing parallel seat holds).
+  2. For `quantity` auto-pick holds, locked available seat rows directly with `FOR UPDATE OF s SKIP LOCKED` (while keeping deterministic `ORDER BY id ASC FOR UPDATE` for explicit `seatIds`/`seatCodes`).
+  3. Increased `runInTx` `maxWait`/`timeout` to `30000ms` in `src/db/prisma.js` and configured `tests/api.test.js` to use Neon's `-pooler` endpoint with `connection_limit=25`.
+- **Verification Performed:**  
+  Re-ran `npm test` against the Neon `test` branch: `Concurrency #2` completed in `8.28s` with `10` x `201`, `90` x `409`, `0` oversell, and `doubleAllocatedSeats === 0` (`8 / 8` tests passing in `tests/api.test.js`).
+- **Git Commit:** `2f07e23`
+
+---
+
+## Entry 5 — Numbered Seat Integrity, Idempotency Payload Conflicts & Inventory Reconciliation
+- **Date:** 2026-12-04
+- **Actual AI Prompt Used:**  
+  *"The application must support individual numbered seats such as A1, A2, A3, B1, B2 and B3 ... G3 Idempotent booking confirmation ... G4 Ownership and authorization ... G5 Inventory reconciliation."*
+- **AI Output:**  
+  Replaced quantity-only inventory with normalized `seats`, `hold_seats`, `booking_seats`, and `idempotency_records` tables in `prisma/schema.prisma`, plus custom PostgreSQL `CHECK` constraints and partial unique indexes (`uq_active_hold_seat`, `uq_active_booking_seat`) in `prisma/migrations/20261204095554_init/migration.sql`.
+- **Error or Limitation Discovered:**  
+  Checking only `(user_id, idempotency_key)` and `hold_id` would not catch a caller reusing an existing key with a tampered request body; also, relying only on application queries without DB partial unique indexes could risk race bugs if raw SQL bypassed `placeHold`.
+- **Correction Made:**  
+  Added `request_hash` (`sha256` of normalized payload) comparison in `src/services/bookingService.js` returning `409 IDEMPOTENCY_KEY_CONFLICT` on payload mismatch, enforced partial unique indexes `WHERE is_active = true` on both `hold_seats(seat_id)` and `booking_seats(seat_id)`, and implemented `reconcileConcert` (`GET /api/events/:id/reconcile`) checking `doubleAllocatedSeats === 0` and exact seat totals.
+- **Verification Performed:**  
+  Verified by `Concurrency #4/#5/#6`, `Concurrency #10` (halfway failure rollback + partial unique index rejection), and `Security & Inventory` tests in `tests/api.test.js` (`8 / 8` passing against Neon PostgreSQL).
+- **Git Commit:** `2f07e23`
