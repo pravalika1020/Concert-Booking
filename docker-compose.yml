@@ -1,0 +1,31 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      DB_PATH: "/app/data/concert-booking.sqlite"
+      JWT_SECRET: "change-me-in-production"
+      DATABASE_URL: "postgresql://concert:concert@postgres:5432/concertbooking"
+    volumes:
+      - app_data:/app/data
+    depends_on:
+      - postgres
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: concert
+      POSTGRES_PASSWORD: concert
+      POSTGRES_DB: concertbooking
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./migrations/001_postgres_neon.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+
+volumes:
+  app_data:
+  pg_data:

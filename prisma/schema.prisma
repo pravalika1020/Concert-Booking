@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+enum UserRole {
+  attendee
+  organizer
+}
+
+enum HoldStatus {
+  active
+  confirmed
+  cancelled
+  expired
+}
+
+enum BookingStatus {
+  confirmed
+  cancelled
+}
+
+model User {
+  id                 String              @id @default(uuid()) @db.Uuid
+  email              String              @unique
+  name               String
+  role               UserRole            @default(attendee)
+  passwordHash       String              @map("password_hash")
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  concerts           Concert[]
+  holds              Hold[]
+  bookings           Booking[]
+  idempotencyRecords IdempotencyRecord[]
+
+  @@map("users")
+}
+
+model Concert {
+  id               String    @id @default(uuid()) @db.Uuid
+  organizerId      String    @map("organizer_id") @db.Uuid
+  name             String
+  artist           String
+  category         String
+  venue            String
+  location         String
+  posterUrl        String    @default("") @map("poster_url")
+  description      String    @default("")
+  startsAt         DateTime  @map("starts_at") @db.Timestamptz(6)
+  ticketPriceCents Int       @map("ticket_price_cents")
+  totalCapacity    Int       @map("total_capacity")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organizer User      @relation(fields: [organizerId], references: [id])
+  seats     Seat[]
+  holds     Hold[]
+  bookings  Booking[]
+
+  @@index([startsAt])
+  @@index([category])
+  @@map("concerts")
+}
+
+model Seat {
+  id         String @id @default(uuid()) @db.Uuid
+  concertId  String @map("concert_id") @db.Uuid
+  rowLabel   String @map("row_label")
+  seatNumber Int    @map("seat_number")
+  seatCode   String @map("seat_code")
+  priceCents Int    @map("price_cents")
+
+  concert      Concert       @relation(fields: [concertId], references: [id], onDelete: Cascade)
+  holdSeats    HoldSeat[]
+  bookingSeats BookingSeat[]
+
+  @@unique([concertId, seatCode])
+  @@unique([concertId, rowLabel, seatNumber])
+  @@index([concertId])
+  @@map("seats")
+}
+
+model Hold {
+  id              String     @id @default(uuid()) @db.Uuid
+  concertId       String     @map("concert_id") @db.Uuid
+  userId          String     @map("user_id") @db.Uuid
+  status          HoldStatus @default(active)
+  totalPriceCents Int        @map("total_price_cents")
+  expiresAt       DateTime   @map("expires_at") @db.Timestamptz(6)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  concert            Concert             @relation(fields: [concertId], references: [id], onDelete: Cascade)
+  user               User                @relation(fields: [userId], references: [id])
+  holdSeats          HoldSeat[]
+  booking            Booking?
+  idempotencyRecords IdempotencyRecord[]
+
+  @@index([concertId, status, expiresAt])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, expiresAt])
+  @@map("holds")
+}
+
+model HoldSeat {
+  id       String  @id @default(uuid()) @db.Uuid
+  holdId   String  @map("hold_id") @db.Uuid
+  seatId   String  @map("seat_id") @db.Uuid
+  isActive Boolean @default(true) @map("is_active")
+
+  hold Hold @relation(fields: [holdId], references: [id], onDelete: Cascade)
+  seat Seat @relation(fields: [seatId], references: [id], onDelete: Cascade)
+
+  @@unique([holdId, seatId])
+  @@index([seatId, isActive])
+  @@map("hold_seats")
+}
+
+model Booking {
+  id              String        @id @default(uuid()) @db.Uuid
+  bookingRef      String        @unique @map("booking_ref")
+  holdId          String        @unique @map("hold_id") @db.Uuid
+  concertId       String        @map("concert_id") @db.Uuid
+  userId          String        @map("user_id") @db.Uuid
+  status          BookingStatus @default(confirmed)
+  totalPriceCents Int           @map("total_price_cents")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  hold               Hold                @relation(fields: [holdId], references: [id])
+  concert            Concert             @relation(fields: [concertId], references: [id], onDelete: Cascade)
+  user               User                @relation(fields: [userId], references: [id])
+  bookingSeats       BookingSeat[]
+  idempotencyRecords IdempotencyRecord[]
+
+  @@index([concertId, status])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("bookings")
+}
+
+model BookingSeat {
+  id         String  @id @default(uuid()) @db.Uuid
+  bookingId  String  @map("booking_id") @db.Uuid
+  seatId     String  @map("seat_id") @db.Uuid
+  priceCents Int     @map("price_cents")
+  isActive   Boolean @default(true) @map("is_active")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  seat    Seat    @relation(fields: [seatId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, seatId])
+  @@index([seatId, isActive])
+  @@map("booking_seats")
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  idempotencyKey String   @map("idempotency_key")
+  requestHash    String   @map("request_hash")
+  holdId         String   @map("hold_id") @db.Uuid
+  bookingId      String?  @map("booking_id") @db.Uuid
+  statusCode     Int      @map("status_code")
+  responseJson   Json     @map("response_json")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User     @relation(fields: [userId], references: [id])
+  hold    Hold     @relation(fields: [holdId], references: [id], onDelete: Cascade)
+  booking Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, idempotencyKey])
+  @@map("idempotency_records")
+}
