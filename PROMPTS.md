@@ -100,4 +100,21 @@ This log records genuine dated prompts, observed defects, corrections, verificat
   3. Added `deleteConcert` (`DELETE /api/events/:id` guarded by organiser ownership and `409` active hold/booking protection), `serverTime` in `GET /api/holds/:id` & `GET /api/bookings/me`, `VITE_API_BASE_URL` support in `client/src/api.js`, and `concertId`-filtered SSE updates in `SeatSelectionPage.jsx` and `ConcertDetailPage.jsx`.
 - **Verification Performed:**  
   Ran `npm run lint` (`23` JS files passed), `npm run build` (`vite build`, `2229` modules in `4.62s`), and `npm test` against Neon PostgreSQL `test` branch: **`9 / 9` tests passed** in `76.42s`.
-- **Base Git Commits Audited Before This Pass:** `6302f2d`, `2d3ba67`
+- **Git Commit:** `f9c4273`
+
+---
+
+## Entry 7 — Vercel `STATIC_BUILD_NO_OUT_DIR`, `EXIT 127`, & Live Full-Stack Serverless Deployment
+- **Date:** 2026-12-04
+- **Actual AI Prompt Used:**  
+  *"Fix the Vercel STATIC_BUILD_NO_OUT_DIR error ... Deploy the frontend to Vercel immediately ... Test the homepage, login, events, seat availability and booking flow."*
+- **AI Output & Errors Discovered:**  
+  1. Inspecting failed Vercel deployment `dpl_5q9rxXkXjmKd172NRRVhMgWdmCep` showed `vite.config.js` (`root: 'client'`, `outDir: '../dist'`) emitted `dist/` at the repo root while Vercel's Vite preset failed with `STATIC_BUILD_NO_OUT_DIR`.
+  2. Next deployment `dpl_3ZDwszaL1q5swCE5TrNArSDkEy5m` failed with `EXIT 127 (vite: command not found)` because setting `NODE_ENV=production` caused Vercel's default `npm install` to skip `devDependencies` (`vite`, `tailwindcss`, `prisma`).
+- **Correction Made:**  
+  1. Added `vercel.json` with `"installCommand": "npm install --include=dev"`, `"buildCommand": "npx prisma generate && npm run build"`, `"outputDirectory": "dist"`, and `/api/(.*)` -> `api/index.js` + SPA rewrites, and updated Vercel project `concert-booking-client` settings with encrypted Neon/JWT env vars.
+  2. Added `api/index.js` serverless Express adapter (`sweeperIntervalMs: 0`) and `binaryTargets = ["native", "rhel-openssl-3.0.x"]` in `prisma/schema.prisma`, updating `/api/events/stream` to exit cleanly after sending `retry: 4000` when `process.env.VERCEL` is set.
+- **Verification Performed:**  
+  - Vercel production deployment `dpl_DegRVXoD6sFSvJyYiesmCZUod9zA` reached `READY` at `https://concert-booking-client.vercel.app/`.
+  - Verified live production `/`, `/assets/*.css`, `/assets/*.js`, `/concerts`, `/api/health`, `/api/events` (`4` concerts + `200` poster images), login, hold `A1`, confirm (`CB-F1470A44`), idempotent replay (`Idempotent-Replayed: true`), and cancel cleanup (`200`).
+- **Git Commits:** `f9c4273`, `9e7a1cd`

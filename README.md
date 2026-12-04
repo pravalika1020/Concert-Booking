@@ -132,17 +132,18 @@ Defined in `prisma/schema.prisma`, `prisma/migrations/20261204095554_init/migrat
 
 ---
 
-## Deployment Guide (GitHub Pages / Vercel + Render + Neon)
+## Deployment Guide (Vercel Full-Stack + GitHub Pages + Neon)
 
-1. **Database (Neon):** Use the Neon PostgreSQL project, run `npx prisma migrate deploy` with `DATABASE_URL_UNPOOLED`, and run `npm run db:seed`.
-2. **Backend (Render):** Deploy the Node.js service with build command `npm install && npx prisma generate` and start command `npx prisma migrate deploy && node src/server.js`. Set `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED` (direct), `JWT_SECRET`, `CORS_ORIGIN` (`https://pravalika1020.github.io` and/or your Vercel origin), and `NODE_ENV=production`.
-3. **Frontend (GitHub Pages):** `.github/workflows/static.yml` builds the Vite app with `VITE_BASE_PATH=/Concert-Booking/`, copies `dist/index.html` to `dist/404.html` for client routing, and deploys `dist/`. Set GitHub repository variable `VITE_API_BASE_URL` to your deployed Render backend URL (e.g., `https://concertbooking-api.onrender.com`).
-4. **Frontend Alternative (Vercel):** Set build command `npm run build`, output directory `dist`, and either set `VITE_API_BASE_URL` or rewrite `/api/(.*)` to Render.
+- **Live Production App (Vercel + Neon PostgreSQL):** https://concert-booking-client.vercel.app/
+  - Uses [vercel.json](vercel.json) (`installCommand: "npm install --include=dev"`, `buildCommand: "npx prisma generate && npm run build"`, `outputDirectory: "dist"`) and serverless Express adapter [api/index.js](api/index.js) backed by Neon PostgreSQL (`prisma/schema.prisma` includes `binaryTargets = ["native", "rhel-openssl-3.0.x"]`).
+- **Database (Neon):** Run `npx prisma migrate deploy` with `DATABASE_URL_UNPOOLED` and `npm run db:seed` (`4` seeded concerts preserved).
+- **Optional Persistent Worker Host (Render):** Deploy `node src/server.js` (or [Dockerfile](Dockerfile)) if persistent 5-second background `setInterval` sweeping and long-lived push SSE connections are needed alongside lazy PostgreSQL `NOW()` expiry.
+- **GitHub Pages Static Frontend:** [.github/workflows/static.yml](.github/workflows/static.yml) builds with `VITE_BASE_PATH=/Concert-Booking/` and copies `dist/index.html` to `dist/404.html` (set repository variable `VITE_API_BASE_URL` to your API origin to connect live data from GitHub Pages).
 
 ---
 
 ## Known Limitations
 
-- **GitHub Pages Static Hosting Requires Hosted Backend URL:** GitHub Pages hosts the static React/Vite `dist/` bundle only; live authentication, concerts, holds, and bookings require setting `VITE_API_BASE_URL` to a running Express + Neon PostgreSQL backend (such as Render) and pushing the updated workflow to `main`.
-- **Browser E2E Tests:** Backend, concurrency, security, and reconciliation are verified via Vitest + Supertest (`9 / 9` passing); automated headless browser UI click tests were not executed in this verification pass.
+- **Serverless SSE & Sweeper on Vercel:** On Vercel Functions (`process.env.VERCEL`), the background `setInterval` sweeper is disabled and `/api/events/stream` closes after the initial `connected` event so functions do not idle-timeout; lazy PostgreSQL `NOW()` hold expiration still runs atomically on every read/write and the seat map polls every 4 seconds.
+- **Browser UI Click Automation:** Backend, concurrency, security, and reconciliation are verified via Vitest + Supertest (`npm test`) and live HTTP E2E probes on Vercel; automated headless browser click tests were not run locally (Chrome remote debugging not enabled).
 - **No Real Payment Gateway:** Checkout computes authoritative ticket totals from database seat prices and confirms bookings without external Stripe/Razorpay payment capture.
