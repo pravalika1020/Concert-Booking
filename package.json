@@ -1,0 +1,13 @@
+{
+  "name": "concert-booking",
+  "version": "1.0.0",
+  "description": "Limited-capacity concert booking backend and web UI with database-enforced seat guarantees",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
