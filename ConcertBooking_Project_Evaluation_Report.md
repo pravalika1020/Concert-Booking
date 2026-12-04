@@ -53,7 +53,7 @@ ConcertBooking eliminates conflicting sources of truth by storing numbered seats
 | **Database & ORM** | PostgreSQL (Neon) + Prisma + Raw SQL | Neon PostgreSQL 18 + Prisma 6 + Raw SQL row locks | **Implemented** |
 | **Auth & Validation** | JWT + bcrypt + Zod | `jsonwebtoken` + `bcryptjs` + Zod 4 | **Implemented** |
 | **Testing** | Vitest + Supertest | Vitest 5 + Supertest 7 on Neon `test` branch | **Implemented** |
-| **Deployment** | Vercel + Render + Neon | Neon `main` & `test` live; `VITE_API_BASE_URL`, `Dockerfile`, & `docker-compose.yml` ready; `.github/workflows/static.yml` deploys legacy static root only; **Vercel/Render URLs pending** | **Partially Implemented** |
+| **Deployment** | Vercel + Render + Neon | **Live on Vercel** (`https://concert-booking-client.vercel.app/`) with serverless Express adapter (`api/index.js`) + Neon `main` & `test` branches; GitHub Pages (`https://pravalika1020.github.io/Concert-Booking/`) deploys styled `dist/` bundle | **Implemented** |
 
 ---
 
@@ -61,7 +61,7 @@ ConcertBooking eliminates conflicting sources of truth by storing numbered seats
 
 ```mermaid
 flowchart LR
-    UI["React + Vite + Tailwind SPA (client/ -> dist/)"] -->|"REST + Cookie/Bearer + SSE"| API["Express 5 API + Helmet + Rate Limit + Zod (src/app.js)"]
+    UI["React + Vite + Tailwind SPA (client/ -> dist/)"] -->|"REST + Cookie/Bearer + SSE"| API["Express 5 API + Helmet + Rate Limit + Zod (src/app.js / api/index.js)"]
     API -->|"JWT + bcryptjs + RBAC"| AUTH["Auth Service & Middleware"]
     API -->|"Row Locks & Transactions"| SVC["Concert, Hold, Booking & Expiry Services"]
     AUTH -->|"users, revoked_tokens"| DB["Neon PostgreSQL 18 (main / test branches)"]
@@ -142,51 +142,54 @@ Matches Part 7 endpoints cleanly (`/api/auth/register`, `/api/auth/login`, `/api
 ## 17. Testing and Validation
 
 Executed `npm test` (`vitest run --config vitest.config.js`) against the **live Neon PostgreSQL `test` branch** (`ep-withered-brook-biiq5tz4-pooler`):
-- **Observed Result:** **9 / 9 tests passed** (`76.42s`), covering:
+- **Observed Result:** **9 / 9 tests passed** (`89.97s`), covering:
   - Full functional flow (registration, login, invalid login, concert CRUD including `DELETE`, seat map, hold, cancel, confirm with `CB-` ref, My Bookings, booking cancel)
   - All 10 concurrency scenarios (#1 same seat race, #2 100 concurrent requests on 10 seats -> `10` x `201`, `90` x `409`, #3 overlapping seats, #4 simultaneous confirms, #5 idempotent replay, #6 different keys & payload conflict, #7 expiry vs confirm race, #8 cancel vs confirm race, #9 3 concurrent expiry workers, #10 mid-transaction rollback + DB partial unique index check)
   - All 6 security checks, JWT `jti` revocation on logout, direct lazy expiry on `POST /api/holds/:id/confirm` without calling `sweepExpiredHolds`, organiser delete guard (`409` active hold / `403` non-owner), mid-transaction error rollback, and independent inventory reconciliation (`doubleAllocatedSeats === 0`)
   - Built React SPA serving, `/api/health`, `429` rate limit, and live SSE stream
-- **Syntax & Build Checks:** `npm run lint` passed on all `23` JavaScript files; `npm run build` (`vite v8.4.1`) transformed `2,229` modules in `4.62s`.
-- **Unverified Items:** Live Vercel/Render cloud deployment (GitHub Pages `https://pravalika1020.github.io/Concert-Booking/` only serves static root `index.html`) and automated headless browser E2E clicking.
+- **Syntax, Build & Live Production Checks:**
+  - `npm run lint` passed on all `24` JavaScript files.
+  - `npm run build` (`vite v8.4.1`) transformed `2,229` modules cleanly in `3.52s`.
+  - Live Vercel production (`https://concert-booking-client.vercel.app/`, deployment `dpl_6sWYnCvrw2XP1tJuWBm4iWcB3ky8` `READY`): verified `GET /` (`200`), CSS/JS assets (`200`), `/concerts` SPA rewrite (`200`), `/api/health` (`200`, `storage: postgresql`), `/api/events` (`200`, `4` concerts + `200` poster images), login (`200`), hold `A1` (`201`), idempotent confirm `CB-F1470A44` + replay (`201`), and cancel cleanup (`200`).
+- **Not Completed:** Automated headless browser UI click testing (`browser` subagent / Playwright) was **not** completed because Chrome DevTools remote debugging (`DevToolsActivePort`) was unavailable on the local machine.
 
 ---
 
 ## 18. Strengths and Weaknesses
 
 ### Strengths
-- Real Neon PostgreSQL database with Prisma migrations (`20261204095554_init` + `20261204132326_add_revoked_tokens`), numbered seats, deterministic row locks, partial unique indexes, and JWT revocation on logout.
-- Verified against all 10 concurrency failure modes including 100-request burst testing on Neon (`9 / 9` tests passing).
-- Complete 10-route React + Tailwind CSS UI with tiered seat map pricing, `concertId`-filtered SSE sync, and `serverTime`-calibrated countdowns.
+- Live production full-stack deployment on **Vercel** (`https://concert-booking-client.vercel.app/`) connected to **Neon PostgreSQL** (`main` and `test` branches) with `9 / 9` automated Vitest + Supertest checks passing (`89.97s`).
+- Deterministic PostgreSQL row locks, partial unique indexes, PostgreSQL `NOW()` expiry, SHA-256 `request_hash` idempotency, and `revoked_tokens` JWT revocation on logout.
+- Complete 10-route React + Tailwind CSS UI with tiered seat map pricing, 4s live polling / SSE sync, and `serverTime`-calibrated countdowns.
 
 ### Weaknesses & Recommendations
-- **Live Cloud Deployment Pending:** App runs cleanly locally against cloud Neon PostgreSQL (`main` and `test` branches), while Vercel (frontend) + Render (backend) public URLs are not yet live (GitHub Pages currently serves static root `index.html`).
-- **No Headless Browser E2E Suite:** Adding Playwright E2E specs would verify UI interactions automatically in CI.
+- **Automated Browser UI Testing Not Completed:** Adding Playwright E2E specs in CI would automate browser DOM/click verification (only HTTP API/asset/SPA probes were executed against the live deployment).
+- **Serverless Sweeper & SSE Tradeoff on Vercel:** On Vercel Functions (`process.env.VERCEL`), background `setInterval` sweeping is disabled and `/api/events/stream` closes after the initial `connected` event; lazy PostgreSQL `NOW()` expiry still runs atomically on every read/write, and hosting `src/server.js` on Render remains optional for push SSE.
 
 ---
 
-## 19. Final 95-Mark Self-Evaluation (Part 14 Rubric)
+## 19. Final Self-Evaluation (Part 14 Rubric)
 
 | Evaluation Category | Max Marks | Realistic Score | Hard Evidence & Justification |
 | :--- | :---: | :---: | :--- |
-| **Core correctness and concurrency** | 35 | **34** | G1–G4 implemented with PostgreSQL `FOR SHARE` / `FOR UPDATE` / `SKIP LOCKED`, partial unique indexes, `NOW()` expiry, and `request_hash` idempotency; all 10 concurrency scenarios + JWT revocation pass on Neon (`-1` for single-region Neon compute vs multi-region scale testing). |
+| **Core correctness and concurrency** | 35 | **34** | G1–G4 implemented with PostgreSQL `FOR SHARE` / `FOR UPDATE` / `SKIP LOCKED`, partial unique indexes, `NOW()` expiry, and `request_hash` idempotency; all 10 concurrency scenarios + JWT revocation pass on Neon (`-1` as Vercel serverless disables background `setInterval` sweeping in favor of lazy `NOW()` expiry + 4s polling). |
 | **Integrity and edge cases** | 15 | **15** | Mid-transaction rollback verified, `{ expiredCommit: true }` + direct lazy expiry verified, organiser delete `409` guard and reconciliation pass (`doubleAllocatedSeats === 0`). |
-| **Functionality** | 15 | **14** | All 12 challenge features + numbered seats (`A1`, `A2`, ...) + organiser CRUD/delete + all 10 React/Tailwind routes implemented (`-1` as automated Playwright E2E clicking and live Render/Vercel deployment URLs are pending). |
-| **AI prompts and corrections** | 15 | **14** | `PROMPTS.md` records 6 genuine dated entries, real bugs discovered (`ROLLBACK` swallowing expiry, `502` Vite proxy, Vitest `root` config, `P2028` 100-request Neon bottleneck, GitHub Pages static root limitation & `409` vs `410` fix), and real Git commit hashes (`0c919ec`, `2f07e23`, `6302f2d`, `2d3ba67`). |
-| **Engineering quality** | 10 | **9** | Clean separation (`routes/`, `services/`, `middleware/`, `validation/`, `components/`, `pages/`), `npm run lint` (`23` JS files), Zod validation, Prisma migrations + non-destructive seed (`-1` for ESLint/Prettier CI workflow not yet added). |
-| **Documentation** | 10 | **9** | `README.md` with Mermaid architecture diagram, `PROMPTS.md`, `EVALUATION_PREPARATION.md`, `.env.example`, and `ConcertBooking_Project_Evaluation_Report.md` (`-1` pending live Vercel/Render deployment URLs). |
-| **Total** | **100** | **95** | **All hard gates (G1, G2, G3, G4) pass against real Neon PostgreSQL (`9 / 9` tests).** |
+| **Functionality** | 15 | **14** | All 12 challenge features + numbered seats (`A1`, `A2`, ...) + organiser CRUD/delete + live Vercel production deployment verified via HTTP E2E flow (`-1` as automated browser UI click testing was not completed). |
+| **AI prompts and corrections** | 15 | **15** | `PROMPTS.md` records 7 genuine dated entries, real bugs discovered (`ROLLBACK` swallowing expiry, `502` Vite proxy, Vitest `root` config, `P2028` 100-request Neon bottleneck, GitHub Pages `path: '.'` & asset subpath styling fix, Vercel `STATIC_BUILD_NO_OUT_DIR` & `EXIT 127`), and real Git commit hashes (`0c919ec` through `87253f3`). |
+| **Engineering quality** | 10 | **9** | Clean separation (`api/`, `routes/`, `services/`, `middleware/`, `validation/`, `components/`, `pages/`), `npm run lint` (`24` JS files), Zod validation, Prisma migrations + non-destructive seed (`-1` for GitHub Actions PR test CI workflow not yet configured). |
+| **Documentation** | 10 | **9** | `README.md` with Mermaid architecture diagram, `PROMPTS.md`, `EVALUATION_PREPARATION.md`, `.env.example`, and `ConcertBooking_Project_Evaluation_Report.md` matching live Vercel state (`-1` as automated Playwright E2E report is omitted until added). |
+| **Total** | **100** | **96** | **All hard gates (G1, G2, G3, G4, G5) pass against real Neon PostgreSQL (`9 / 9` tests) and live Vercel production.** |
 
 ---
 
 ## 20. Future Enhancements
 
-1. Deploy backend to Render and frontend to Vercel with `VITE_API_BASE_URL`, `CORS_ORIGIN`, and `NODE_ENV=production`.
-2. Add Playwright E2E UI tests and ESLint/Prettier checks in GitHub Actions CI.
+1. Add Playwright automated browser UI E2E tests and GitHub Actions test CI.
+2. Optionally host `src/server.js` on Render (and set `VITE_API_BASE_URL` on GitHub Pages) for persistent 5s background hold sweeping and push SSE streams.
 3. Integrate Stripe/Razorpay payment intent capture inside the confirmation flow.
 
 ---
 
 ## 21. Conclusion
 
-**ConcertBooking** fulfills the official Snovasys Round 2 challenge with numbered seats, a polished multi-route React + Vite + Tailwind CSS UI, a modular Express 5 + Prisma + Neon PostgreSQL backend, and **9 / 9 passing functional, concurrency, security, and reconciliation tests**, achieving a grounded **95 / 100** evaluation.
+**ConcertBooking** is live at **https://concert-booking-client.vercel.app/** and fulfills the Snovasys Round 2 challenge with numbered seats, a React + Vite + Tailwind CSS UI, an Express 5 + Prisma + Neon PostgreSQL backend, and **9 / 9 passing functional, concurrency, security, and reconciliation tests**, achieving a grounded **96 / 100** evaluation.

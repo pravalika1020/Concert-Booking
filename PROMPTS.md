@@ -104,17 +104,20 @@ This log records genuine dated prompts, observed defects, corrections, verificat
 
 ---
 
-## Entry 7 — Vercel `STATIC_BUILD_NO_OUT_DIR`, `EXIT 127`, & Live Full-Stack Serverless Deployment
+## Entry 7 — GitHub Pages Styling Fix, Vercel `STATIC_BUILD_NO_OUT_DIR` & `EXIT 127`, and Live Deployment
 - **Date:** 2026-12-04
-- **Actual AI Prompt Used:**  
-  *"Fix the Vercel STATIC_BUILD_NO_OUT_DIR error ... Deploy the frontend to Vercel immediately ... Test the homepage, login, events, seat availability and booking flow."*
+- **Actual AI Prompts Used:**  
+  *"My existing ConcertBooking application works locally ... However, the GitHub Pages deployment displays unstyled HTML ... Fix the Vercel STATIC_BUILD_NO_OUT_DIR error ... Deploy the frontend to Vercel immediately ... Test the homepage, login, events, seat availability and booking flow."*
 - **AI Output & Errors Discovered:**  
-  1. Inspecting failed Vercel deployment `dpl_5q9rxXkXjmKd172NRRVhMgWdmCep` showed `vite.config.js` (`root: 'client'`, `outDir: '../dist'`) emitted `dist/` at the repo root while Vercel's Vite preset failed with `STATIC_BUILD_NO_OUT_DIR`.
-  2. Next deployment `dpl_3ZDwszaL1q5swCE5TrNArSDkEy5m` failed with `EXIT 127 (vite: command not found)` because setting `NODE_ENV=production` caused Vercel's default `npm install` to skip `devDependencies` (`vite`, `tailwindcss`, `prisma`).
+  1. **GitHub Pages Styling Issue:** `.github/workflows/static.yml` previously uploaded raw `path: '.'` instead of building the Vite app, serving the obsolete root `index.html` (whose `/styles.css` & `/app.js` 404'd on `/Concert-Booking/`), while `vite.config.js` lacked `base` subpath support and `App.jsx` lacked `<BrowserRouter basename={...}>` + `404.html`.
+  2. **Vercel Build Output Issue (`STATIC_BUILD_NO_OUT_DIR`):** Inspecting failed Vercel deployment `dpl_5q9rxXkXjmKd172NRRVhMgWdmCep` showed `vite.config.js` (`root: 'client'`, `outDir: '../dist'`) emitted `dist/` at the repo root while Vercel's Vite preset searched relative to `root: 'client'` (`client/dist`) and errored with `STATIC_BUILD_NO_OUT_DIR`.
+  3. **Vercel `EXIT 127` Build Error:** Deployment `dpl_3ZDwszaL1q5swCE5TrNArSDkEy5m` failed with `sh: line 1: vite: command not found` because setting `NODE_ENV=production` caused Vercel's `npm install` to omit `devDependencies` (`vite`, `tailwindcss`, `prisma`).
 - **Correction Made:**  
-  1. Added `vercel.json` with `"installCommand": "npm install --include=dev"`, `"buildCommand": "npx prisma generate && npm run build"`, `"outputDirectory": "dist"`, and `/api/(.*)` -> `api/index.js` + SPA rewrites, and updated Vercel project `concert-booking-client` settings with encrypted Neon/JWT env vars.
-  2. Added `api/index.js` serverless Express adapter (`sweeperIntervalMs: 0`) and `binaryTargets = ["native", "rhel-openssl-3.0.x"]` in `prisma/schema.prisma`, updating `/api/events/stream` to exit cleanly after sending `retry: 4000` when `process.env.VERCEL` is set.
+  1. **GitHub Pages Fix:** Added `base: process.env.VITE_BASE_PATH || '/'` in `vite.config.js`, `<BrowserRouter basename={import.meta.env.BASE_URL}>` in `client/src/App.jsx`, Bearer + `SameSite=None; Secure` production cookie support (`src/middleware/auth.js`, `client/src/api.js`), and updated `.github/workflows/static.yml` to run `npm ci`, build `dist/` with `VITE_BASE_PATH=/Concert-Booking/`, copy `dist/index.html` to `dist/404.html`, and upload `dist/`.
+  2. **Vercel Build & Full-Stack Fix:** Added `vercel.json` with `"installCommand": "npm install --include=dev"`, `"buildCommand": "npx prisma generate && npm run build"`, `"outputDirectory": "dist"`, and `/api/(.*)` -> `api/index.js` + SPA rewrites; updated Vercel project `concert-booking-client` settings (`rootDirectory: null`, `outputDirectory: "dist"`, `ssoProtection: null`) with encrypted Neon/JWT env vars.
+  3. **Serverless Adapter:** Added `api/index.js` (`sweeperIntervalMs: 0`) and `binaryTargets = ["native", "rhel-openssl-3.0.x"]` in `prisma/schema.prisma`, updating `/api/events/stream` to end cleanly after sending `retry: 4000` when `process.env.VERCEL` is set.
 - **Verification Performed:**  
-  - Vercel production deployment `dpl_DegRVXoD6sFSvJyYiesmCZUod9zA` reached `READY` at `https://concert-booking-client.vercel.app/`.
-  - Verified live production `/`, `/assets/*.css`, `/assets/*.js`, `/concerts`, `/api/health`, `/api/events` (`4` concerts + `200` poster images), login, hold `A1`, confirm (`CB-F1470A44`), idempotent replay (`Idempotent-Replayed: true`), and cancel cleanup (`200`).
-- **Git Commits:** `f9c4273`, `9e7a1cd`
+  - `npm run lint`: `24` JS files passed; `npm run build`: `vite build` built `2,229` modules in `3.52s`; `npm test` against Neon `test` branch: **`9 / 9` tests passed** in `89.97s`.
+  - GitHub Pages (`https://pravalika1020.github.io/Concert-Booking/`) returned `200` with `/Concert-Booking/assets/index-ptyDbT51.js`.
+  - Vercel production deployment (`dpl_DegRVXoD6sFSvJyYiesmCZUod9zA` and `dpl_6sWYnCvrw2XP1tJuWBm4iWcB3ky8`) reached `READY` at `https://concert-booking-client.vercel.app/`; live HTTP E2E checks verified `/`, `/assets/*.css`, `/assets/*.js`, `/concerts`, `/api/health`, `/api/events` (`4` concerts + `200` poster URLs), login, hold `A1`, idempotent confirm (`CB-F1470A44`), and cancel cleanup (`200`). Automated browser UI click testing was not completed locally due to unavailable Chrome DevTools remote debugging.
+- **Git Commits:** `f9c4273`, `9e7a1cd`, `87253f3`

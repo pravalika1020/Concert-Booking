@@ -135,15 +135,16 @@ Defined in `prisma/schema.prisma`, `prisma/migrations/20261204095554_init/migrat
 ## Deployment Guide (Vercel Full-Stack + GitHub Pages + Neon)
 
 - **Live Production App (Vercel + Neon PostgreSQL):** https://concert-booking-client.vercel.app/
-  - Uses [vercel.json](vercel.json) (`installCommand: "npm install --include=dev"`, `buildCommand: "npx prisma generate && npm run build"`, `outputDirectory: "dist"`) and serverless Express adapter [api/index.js](api/index.js) backed by Neon PostgreSQL (`prisma/schema.prisma` includes `binaryTargets = ["native", "rhel-openssl-3.0.x"]`).
-- **Database (Neon):** Run `npx prisma migrate deploy` with `DATABASE_URL_UNPOOLED` and `npm run db:seed` (`4` seeded concerts preserved).
+  - Uses [vercel.json](vercel.json) (`installCommand: "npm install --include=dev"`, `buildCommand: "npx prisma generate && npm run build"`, `outputDirectory: "dist"`, SPA + `/api/(.*)` rewrites) and serverless Express adapter [api/index.js](api/index.js) backed by Neon PostgreSQL (`prisma/schema.prisma` includes `binaryTargets = ["native", "rhel-openssl-3.0.x"]`).
+- **Database (Neon):** Connected to the existing Neon PostgreSQL `main` branch (`4` seeded concerts preserved); schema managed via `npx prisma migrate deploy` with `DATABASE_URL_UNPOOLED`.
 - **Optional Persistent Worker Host (Render):** Deploy `node src/server.js` (or [Dockerfile](Dockerfile)) if persistent 5-second background `setInterval` sweeping and long-lived push SSE connections are needed alongside lazy PostgreSQL `NOW()` expiry.
-- **GitHub Pages Static Frontend:** [.github/workflows/static.yml](.github/workflows/static.yml) builds with `VITE_BASE_PATH=/Concert-Booking/` and copies `dist/index.html` to `dist/404.html` (set repository variable `VITE_API_BASE_URL` to your API origin to connect live data from GitHub Pages).
+- **GitHub Pages Static Frontend:** https://pravalika1020.github.io/Concert-Booking/ — [.github/workflows/static.yml](.github/workflows/static.yml) builds Vite with `VITE_BASE_PATH=/Concert-Booking/`, sets `<BrowserRouter basename={import.meta.env.BASE_URL}>`, copies `dist/index.html` to `dist/404.html`, and deploys `dist/` (requires setting repository variable `VITE_API_BASE_URL=https://concert-booking-client.vercel.app` for cross-origin API calls from GitHub Pages).
 
 ---
 
-## Known Limitations
+## Verified Checks & Known Limitations
 
+- **Verified Backend & Build Checks:** `npm run lint` (`24` JavaScript files passed), `npm run build` (`vite build`, `2,229` modules in `3.52s`), `npm test` against Neon PostgreSQL `test` branch (**`9 / 9` tests passed** in `89.97s`), and live HTTP E2E checks on `https://concert-booking-client.vercel.app/` (`/`, CSS/JS assets, `/api/health`, `/api/events`, login, hold `A1`, idempotent confirm `CB-F1470A44`, and cancel cleanup).
+- **Automated Browser UI Testing Not Completed:** End-to-end automated browser click testing (Chrome DevTools / Playwright) was **not** completed in this environment because Chrome DevTools remote debugging (`DevToolsActivePort`) was unavailable locally.
 - **Serverless SSE & Sweeper on Vercel:** On Vercel Functions (`process.env.VERCEL`), the background `setInterval` sweeper is disabled and `/api/events/stream` closes after the initial `connected` event so functions do not idle-timeout; lazy PostgreSQL `NOW()` hold expiration still runs atomically on every read/write and the seat map polls every 4 seconds.
-- **Browser UI Click Automation:** Backend, concurrency, security, and reconciliation are verified via Vitest + Supertest (`npm test`) and live HTTP E2E probes on Vercel; automated headless browser click tests were not run locally (Chrome remote debugging not enabled).
 - **No Real Payment Gateway:** Checkout computes authoritative ticket totals from database seat prices and confirms bookings without external Stripe/Razorpay payment capture.
