@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Edit3, Plus, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Edit3, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch, formatCurrency, formatEventDate } from '../api.js';
 import { EmptyState, ErrorBanner, LoadingScreen } from '../components/StatusUI.jsx';
 
@@ -84,6 +84,19 @@ export default function OrganizerDashboardPage({ user, pushToast }) {
     }
   }
 
+  async function handleDelete(concert) {
+    if (!window.confirm(`Delete "${concert.name}"? This is allowed only when there are no active holds or confirmed bookings.`)) {
+      return;
+    }
+    try {
+      await apiFetch(`/api/events/${encodeURIComponent(concert.id)}`, { method: 'DELETE' });
+      pushToast('Concert deleted.', 'info');
+      await loadSummary();
+    } catch (err) {
+      pushToast(err.message, 'error');
+    }
+  }
+
   if (loading) return <LoadingScreen label="Loading organiser dashboard..." />;
   if (error) return <ErrorBanner message={error} />;
 
@@ -93,7 +106,7 @@ export default function OrganizerDashboardPage({ user, pushToast }) {
     <div className="space-y-8 pb-16">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-white">Organiser Dashboard</h1>
+          <h1 className="text-3xl font-bold text-white">ConcertBooking Organiser Dashboard</h1>
           <p className="mt-1 text-sm text-zinc-400">
             Create concerts, track booked vs. available seats, and verify database reconciliation.
           </p>
@@ -228,6 +241,14 @@ export default function OrganizerDashboardPage({ user, pushToast }) {
                           className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
                         >
                           <Edit3 className="h-3.5 w-3.5" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(c)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/10"
+                          title="Delete concert (only when no active holds or bookings exist)"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
                         </button>
                       </div>
                     </td>

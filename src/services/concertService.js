@@ -1,6 +1,6 @@
 import { runInTx } from '../db/prisma.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { sweepExpiredHolds } from './expiryWorker.js';
+import { sweepExpiredHolds, expireLapsedHoldsInTx } from './expiryWorker.js';
 import { generateSeatSpecs } from './seatLayout.js';
 
 function formatConcertSummary(row) {
@@ -258,6 +258,61 @@ export async function updateConcert(prisma, organizerId, concertId, input) {
   });
 
   return getConcertById(prisma, concertId);
+}
+
+/**
+ * Deletes an organiser-owned concert when it has no active holds or confirmed bookings.
+ */
+export async function deleteConcert(prisma, organizerId, concertId) {
+  return runInTx(prisma, async (tx) => {
+    const rows = await tx.$queryRaw`
+      SELECT id, organizer_id, name
+      FROM concerts
+      WHERE id = ${concertId}::uuid
+      FOR UPDATE
+    `;
+    if (!rows || rows.length === 0) {
+      throw new AppError(404, 'Concert not found.', 'CONCERT_NOT_FOUND');
+    }
+
+    const concert = rows[0];
+    if (concert.organizer_id !== organizerId) {
+      throw new AppError(403, 'Forbidden: you can only delete concerts you created.', 'FORBIDDEN');
+    }
+
+    await expireLapsedHoldsInTx(tx, concertId);
+
+    const [counts] = await tx.$queryRaw`
+      SELECT
+        (
+          SELECT COUNT(*)::int
+          FROM holds
+          WHERE concert_id = ${concertId}::uuid
+            AND status = 'active'
+            AND expires_at > NOW()
+        ) AS active_holds,
+        (
+          SELECT COUNT(*)::int
+          FROM bookings
+          WHERE concert_id = ${concertId}::uuid
+            AND status = 'confirmed'
+        ) AS confirmed_bookings
+    `;
+
+    if (Number(counts.active_holds) > 0 || Number(counts.confirmed_bookings) > 0) {
+      throw new AppError(
+        409,
+        'Cannot delete a concert that has active holds or confirmed bookings.',
+        'CONCERT_HAS_ACTIVE_RESERVATIONS'
+      );
+    }
+
+    // Remove cancelled bookings first so Booking -> Hold FK does not block cascading concert deletion.
+    await tx.booking.deleteMany({ where: { concertId } });
+    await tx.concert.delete({ where: { id: concertId } });
+
+    return { deletedId: concertId, name: concert.name };
+  });
 }
 
 export async function getOrganizerDashboard(prisma, organizerId) {

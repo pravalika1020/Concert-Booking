@@ -1,11 +1,12 @@
 {
   "name": "concert-booking",
   "version": "1.0.0",
-  "description": "Limited-capacity concert booking backend and web UI with database-enforced seat guarantees",
+  "description": "ConcertBooking — Book Your Seat. Experience the Moment. Concert booking and reservation management system with PostgreSQL concurrency guarantees.",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.js",
     "dev:client": "vite",
+    "lint": "node scripts/check-syntax.js",
     "build": "vite build",
     "prestart": "npm run build",
     "start": "node src/server.js",

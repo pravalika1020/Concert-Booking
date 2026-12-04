@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-react';
-import { apiFetch } from '../api.js';
+import { apiFetch, setAuthToken } from '../api.js';
 
 export default function AuthPage({ onAuthSuccess, pushToast }) {
   const [searchParams] = useSearchParams();
@@ -32,6 +32,7 @@ export default function AuthPage({ onAuthSuccess, pushToast }) {
         method: 'POST',
         body: JSON.stringify(body),
       });
+      if (res.token) setAuthToken(res.token);
       onAuthSuccess(res.user);
       pushToast(
         mode === 'login'
@@ -51,7 +52,7 @@ export default function AuthPage({ onAuthSuccess, pushToast }) {
     <div className="mx-auto grid max-w-4xl items-center gap-10 py-6 lg:grid-cols-12">
       <div className="space-y-4 lg:col-span-6">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
-          <ShieldCheck className="h-3.5 w-3.5" /> Protected Ticketing Accounts
+          <ShieldCheck className="h-3.5 w-3.5" /> ConcertBooking • Book Your Seat. Experience the Moment.
         </span>
         <h1 className="text-3xl font-extrabold tracking-tight text-white">
           Sign in to reserve seats in real time.

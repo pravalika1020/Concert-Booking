@@ -33,7 +33,9 @@ export default function Navbar({ user, onLogout }) {
               <span className="block text-base font-bold tracking-tight text-white">
                 ConcertBooking
               </span>
-              <span className="block text-[11px] text-zinc-400">Live Seat Reservations</span>
+              <span className="block text-[11px] text-zinc-400">
+                Book Your Seat. Experience the Moment.
+              </span>
             </div>
           </Link>
 

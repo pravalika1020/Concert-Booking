@@ -6,7 +6,7 @@ export function createBookingRouter({ prisma, requireAuthMiddleware, broadcastIn
 
   router.get('/me', requireAuthMiddleware, async (req, res) => {
     const data = await listMyBookings(prisma, req.user.id);
-    res.json(data);
+    res.json({ ...data, serverTime: new Date() });
   });
 
   router.get('/:id', requireAuthMiddleware, async (req, res) => {

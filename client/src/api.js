@@ -1,4 +1,40 @@
 const confirmKeyCache = new Map();
+const TOKEN_STORAGE_KEY = 'cb_auth_token';
+
+export const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+export function apiUrl(path) {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${API_BASE_URL}${path}`;
+}
+
+export function getAuthToken() {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TOKEN_STORAGE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token) {
+  try {
+    if (typeof sessionStorage !== 'undefined' && token) {
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    }
+  } catch {
+    // Ignore storage errors in restricted browsing contexts
+  }
+}
+
+export function clearAuthToken() {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
 
 export function getConfirmIdempotencyKey(holdId) {
   if (!confirmKeyCache.has(holdId)) {
@@ -12,10 +48,12 @@ export function getConfirmIdempotencyKey(holdId) {
 }
 
 export async function apiFetch(path, options = {}) {
-  const res = await fetch(path, {
-    credentials: 'same-origin',
+  const token = getAuthToken();
+  const res = await fetch(apiUrl(path), {
+    credentials: API_BASE_URL ? 'include' : 'same-origin',
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
     ...options,
@@ -23,6 +61,9 @@ export async function apiFetch(path, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) {
+      clearAuthToken();
+    }
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;
     err.code = data.code;

@@ -10,6 +10,7 @@ export default function MyBookingsPage({ pushToast }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [busyId, setBusyId] = useState(null);
   const expiredSyncRef = useRef(false);
 
@@ -18,6 +19,9 @@ export default function MyBookingsPage({ pushToast }) {
       const res = await apiFetch('/api/bookings/me');
       setHolds(res.holds || []);
       setBookings(res.bookings || []);
+      if (res.serverTime) {
+        setClockOffsetMs(new Date(res.serverTime).getTime() - Date.now());
+      }
       expiredSyncRef.current = false;
       setError('');
     } catch (err) {
@@ -33,16 +37,18 @@ export default function MyBookingsPage({ pushToast }) {
     return () => clearInterval(tick);
   }, [loadData]);
 
+  const calibratedNowMs = nowMs + clockOffsetMs;
+
   useEffect(() => {
     if (expiredSyncRef.current) return;
     const anyJustExpired = holds.some(
-      (h) => h.status === 'active' && new Date(h.expiresAt).getTime() <= nowMs
+      (h) => h.status === 'active' && new Date(h.expiresAt).getTime() <= calibratedNowMs
     );
     if (anyJustExpired) {
       expiredSyncRef.current = true;
       loadData();
     }
-  }, [holds, nowMs, loadData]);
+  }, [holds, calibratedNowMs, loadData]);
 
   async function handleCancelHold(holdId) {
     setBusyId(holdId);
@@ -76,13 +82,13 @@ export default function MyBookingsPage({ pushToast }) {
   if (error) return <ErrorBanner message={error} />;
 
   const activeHolds = holds.filter(
-    (h) => h.status === 'active' && new Date(h.expiresAt).getTime() > nowMs
+    (h) => h.status === 'active' && new Date(h.expiresAt).getTime() > calibratedNowMs
   );
   const upcomingBookings = bookings.filter(
-    (b) => b.status === 'confirmed' && new Date(b.concert?.startsAt).getTime() >= nowMs
+    (b) => b.status === 'confirmed' && new Date(b.concert?.startsAt).getTime() >= calibratedNowMs
   );
   const previousBookings = bookings.filter(
-    (b) => b.status === 'cancelled' || new Date(b.concert?.startsAt).getTime() < nowMs
+    (b) => b.status === 'cancelled' || new Date(b.concert?.startsAt).getTime() < calibratedNowMs
   );
   const pastHolds = holds.filter((h) => h.status === 'expired' || h.status === 'cancelled');
 
@@ -134,7 +140,7 @@ export default function MyBookingsPage({ pushToast }) {
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 font-mono text-sm font-bold text-amber-200">
                     <Clock className="h-4 w-4" />
-                    {formatCountdown(new Date(h.expiresAt).getTime() - nowMs)}
+                    {formatCountdown(new Date(h.expiresAt).getTime() - calibratedNowMs)}
                   </span>
                   <Link
                     to={`/holds/${h.id}`}

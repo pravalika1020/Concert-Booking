@@ -29,6 +29,7 @@ export function createApp(options = {}) {
     options.sweeperIntervalMs !== undefined ? options.sweeperIntervalMs : 5000;
   const isProd = env.nodeEnv === 'production';
 
+  const serveStatic = options.serveStatic !== undefined ? options.serveStatic : !process.env.VERCEL;
   const prisma = options.prisma || createPrismaClient(databaseUrl);
 
   const sseClients = new Set();
@@ -56,15 +57,27 @@ export function createApp(options = {}) {
   }
 
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(
     helmet({
       contentSecurityPolicy: false,
     })
   );
+  const configuredOrigins = env.corsOrigin
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  const allowedOrigins = [
+    ...new Set([
+      ...configuredOrigins,
+      'https://pravalika1020.github.io',
+      'https://concert-booking-client-pravalika17.vercel.app',
+    ]),
+  ];
   app.use(
     cors({
-      origin: env.corsOrigin.split(',').map((s) => s.trim()),
+      origin: allowedOrigins,
       credentials: true,
     })
   );
@@ -131,7 +144,7 @@ export function createApp(options = {}) {
     next(new AppError(404, 'API endpoint not found.', 'NOT_FOUND'));
   });
 
-  if (fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
+  if (serveStatic && fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
     app.use(
       express.static(DIST_DIR, {
         setHeaders(res, filePath) {

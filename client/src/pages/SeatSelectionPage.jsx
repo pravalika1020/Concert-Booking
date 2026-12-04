@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Clock, Loader2 } from 'lucide-react';
-import { apiFetch, formatCurrency, formatEventDate } from '../api.js';
+import { apiFetch, apiUrl, formatCurrency, formatEventDate } from '../api.js';
 import SeatMap from '../components/SeatMap.jsx';
 import { ErrorBanner, LoadingScreen } from '../components/StatusUI.jsx';
 
@@ -36,9 +36,16 @@ export default function SeatSelectionPage({ user, pushToast }) {
 
     let source = null;
     if (user && typeof EventSource !== 'undefined') {
-      source = new EventSource('/api/events/stream');
-      source.addEventListener('inventory', () => {
-        loadAvailability();
+      source = new EventSource(apiUrl('/api/events/stream'), { withCredentials: true });
+      source.addEventListener('inventory', (event) => {
+        try {
+          const payload = JSON.parse(event.data || '{}');
+          if (!payload.concertId || payload.concertId === id) {
+            loadAvailability();
+          }
+        } catch {
+          loadAvailability();
+        }
       });
     }
 
@@ -50,10 +57,14 @@ export default function SeatSelectionPage({ user, pushToast }) {
       if (source) source.close();
       clearInterval(timer);
     };
-  }, [user, loadAvailability]);
+  }, [id, user, loadAvailability]);
 
   function handleToggleSeat(seat) {
     if (seat.status !== 'available') return;
+    if (!selectedIds.includes(seat.id) && selectedIds.length >= 20) {
+      pushToast('You can hold up to 20 seats per reservation.', 'info');
+      return;
+    }
     setSelectedIds((prev) =>
       prev.includes(seat.id) ? prev.filter((x) => x !== seat.id) : [...prev, seat.id]
     );
@@ -146,7 +157,7 @@ export default function SeatSelectionPage({ user, pushToast }) {
           <div className="space-y-2 border-t border-zinc-800 pt-4 text-sm">
             <div className="flex justify-between text-zinc-400">
               <span>Selected seats</span>
-              <span className="font-semibold text-white">{selectedSeats.length}</span>
+              <span className="font-semibold text-white">{selectedSeats.length} / 20 max</span>
             </div>
             <div className="flex justify-between text-base font-bold text-white">
               <span>Total price</span>

@@ -6,7 +6,9 @@ export default function SeatMap({ seats, selectedIds, onToggleSeat }) {
   // Group seats by rowLabel preserving server order
   const rows = [];
   const byRow = new Map();
+  const priceSet = new Set();
   for (const seat of seats) {
+    priceSet.add(seat.priceCents);
     if (!byRow.has(seat.rowLabel)) {
       const list = [];
       byRow.set(seat.rowLabel, list);
@@ -14,6 +16,9 @@ export default function SeatMap({ seats, selectedIds, onToggleSeat }) {
     }
     byRow.get(seat.rowLabel).push(seat);
   }
+  const hasTieredPricing = priceSet.size > 1;
+  const frontRowPrice = rows[0]?.[1]?.[0]?.priceCents;
+  const standardRowPrice = rows[1]?.[1]?.[0]?.priceCents;
 
   return (
     <div className="space-y-6">
@@ -22,6 +27,12 @@ export default function SeatMap({ seats, selectedIds, onToggleSeat }) {
         <div className="rounded-t-full border border-zinc-700 bg-zinc-900 py-2.5 text-xs font-bold uppercase tracking-[0.25em] text-zinc-300 shadow-inner">
           STAGE — FRONT FACING
         </div>
+        {hasTieredPricing && frontRowPrice && standardRowPrice && (
+          <p className="mt-2 text-xs text-zinc-400">
+            Front Row A: <span className="font-semibold text-amber-300">{formatCurrency(frontRowPrice)}</span>{' '}
+            • Standard Rows: <span className="font-semibold text-zinc-200">{formatCurrency(standardRowPrice)}</span>
+          </p>
+        )}
       </div>
 
       {/* Seat Legend (Color + Icon + Text Label for Accessibility) */}

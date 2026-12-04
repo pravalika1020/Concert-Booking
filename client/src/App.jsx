@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { apiFetch } from './api.js';
+import { apiFetch, clearAuthToken } from './api.js';
 import Navbar from './components/Navbar.jsx';
 import { LoadingScreen, ToastContainer } from './components/StatusUI.jsx';
 import HomePage from './pages/HomePage.jsx';
@@ -15,7 +15,7 @@ import OrganizerDashboardPage from './pages/OrganizerDashboardPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 
 function ProtectedRoute({ user, booting, children }) {
-  if (booting) return <LoadingScreen label="Checking session..." />;
+  if (booting) return <LoadingScreen label="Checking ConcertBooking session..." />;
   if (!user) return <Navigate to="/auth?mode=login" replace />;
   return children;
 }
@@ -42,15 +42,16 @@ export default function App() {
 
   async function handleLogout() {
     await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    clearAuthToken();
     setUser(null);
     pushToast('Signed out.', 'info');
   }
 
   return (
-    <BrowserRouter>
-      <div className="min-h-screen bg-zinc-950 text-zinc-100">
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <div className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
         <Navbar user={user} onLogout={handleLogout} />
-        <main className="mx-auto max-w-7xl px-4 pt-8 sm:px-6">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-8 sm:px-6">
           <Routes>
             <Route path="/" element={<HomePage user={user} />} />
             <Route path="/concerts" element={<ConcertsPage />} />
@@ -98,6 +99,14 @@ export default function App() {
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </main>
+        <footer className="border-t border-zinc-800/80 bg-zinc-950 py-6 text-center text-xs text-zinc-500">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center justify-between gap-2 sm:flex-row">
+            <span className="font-semibold text-zinc-300">
+              ConcertBooking — Book Your Seat. Experience the Moment.
+            </span>
+            <span>Numbered seat locking backed by PostgreSQL transactions.</span>
+          </div>
+        </footer>
         <ToastContainer toasts={toasts} />
       </div>
     </BrowserRouter>

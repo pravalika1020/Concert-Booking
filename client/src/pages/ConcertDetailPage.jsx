@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Calendar, Clock, MapPin, ShieldCheck, Ticket } from 'lucide-react';
-import { apiFetch, formatCurrency, formatEventDate } from '../api.js';
+import { apiFetch, apiUrl, formatCurrency, formatEventDate } from '../api.js';
 import { ErrorBanner, LoadingScreen } from '../components/StatusUI.jsx';
 
 export default function ConcertDetailPage() {
@@ -10,23 +10,45 @@ export default function ConcertDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    apiFetch(`/api/events/${encodeURIComponent(id)}`)
-      .then((res) => {
-        if (active) setConcert(res.concert);
-      })
-      .catch((err) => {
-        if (active) setError(err.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+  const loadConcert = useCallback(async () => {
+    try {
+      const res = await apiFetch(`/api/events/${encodeURIComponent(id)}`);
+      setConcert(res.concert);
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
+
+  useEffect(() => {
+    setLoading(true);
+    loadConcert();
+
+    let source = null;
+    if (typeof EventSource !== 'undefined') {
+      source = new EventSource(apiUrl('/api/events/stream'), { withCredentials: true });
+      source.addEventListener('inventory', (event) => {
+        try {
+          const payload = JSON.parse(event.data || '{}');
+          if (!payload.concertId || payload.concertId === id) {
+            loadConcert();
+          }
+        } catch {
+          loadConcert();
+        }
+      });
+      source.onerror = () => {
+        // Guests who are unauthenticated receive 401 on stream; close quietly without noisy retries.
+        source?.close();
+      };
+    }
+
+    return () => {
+      if (source) source.close();
+    };
+  }, [id, loadConcert]);
 
   if (loading) return <LoadingScreen label="Loading concert details..." />;
   if (error) return <ErrorBanner message={error} />;

@@ -196,7 +196,7 @@ export default function HomePage({ user }) {
           <ShieldCheck className="mt-0.5 h-6 w-6 shrink-0 text-emerald-400" />
           <div>
             <h3 className="text-base font-semibold text-white">
-              Verified Numbered Seats &amp; 2-Minute Protected Holds
+              ConcertBooking — Book Your Seat. Experience the Moment.
             </h3>
             <p className="text-sm text-zinc-400">
               Your selected seats are locked in PostgreSQL while you review, and confirmation is

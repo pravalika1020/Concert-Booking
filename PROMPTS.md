@@ -1,6 +1,6 @@
 # ConcertBooking — AI Development Prompts & Corrections Log
 
-This log records genuine dated prompts, observed defects, corrections, verification results, and real Git commits from building **ConcertBooking**.
+This log records genuine dated prompts, observed defects, corrections, verification results, and real Git commits from building **ConcertBooking** (*Book Your Seat. Experience the Moment.*).
 
 ---
 
@@ -43,7 +43,7 @@ This log records genuine dated prompts, observed defects, corrections, verificat
 - **AI Output:**  
   Added `vite.config.js` with `root: 'client'` and placed backend tests in `tests/api.test.js`.
 - **Error or Limitation Discovered:**  
-  Running `vitest run` automatically read `vite.config.js` and searched `C:/Concert-Booking/client` instead of the repository root, exiting with `No test files found, exiting with code 1`.
+  Running `vitest run` automatically read `vite.config.js` and searched `client/` instead of the repository root, exiting with `No test files found, exiting with code 1`.
 - **Correction Made:**  
   Created `vitest.config.js` explicitly scoping `test.include` to `['tests/**/*.test.js']` and updated `package.json` `"test"` to `"vitest run --config vitest.config.js"`.
 - **Verification Performed:**  
@@ -55,7 +55,7 @@ This log records genuine dated prompts, observed defects, corrections, verificat
 ## Entry 4 — Neon PostgreSQL `P2028` Timeout Under 100 Simultaneous Requests (`FOR UPDATE` Contention)
 - **Date:** 2026-12-04
 - **Actual AI Prompt Used:**  
-  *"no data base connected"* -> Option `1` (provisions Neon PostgreSQL `ConcertBooking` project, Prisma schema with numbered seats `A1`, `A2`, ..., and runs Phase 3 concurrency tests against Neon `test` branch).
+  *"no data base connected"* -> Option `1` (provisions Neon PostgreSQL project, Prisma schema with numbered seats `A1`, `A2`, ..., and runs Phase 3 concurrency tests against Neon `test` branch).
 - **AI Output:**  
   In the first PostgreSQL implementation of `placeHold` (`src/services/holdService.js`), every hold acquired `SELECT ... FROM concerts WHERE id = $1 FOR UPDATE` on the parent concert row before selecting seats.
 - **Error or Limitation Discovered:**  
@@ -81,5 +81,23 @@ This log records genuine dated prompts, observed defects, corrections, verificat
 - **Correction Made:**  
   Added `request_hash` (`sha256` of normalized payload) comparison in `src/services/bookingService.js` returning `409 IDEMPOTENCY_KEY_CONFLICT` on payload mismatch, enforced partial unique indexes `WHERE is_active = true` on both `hold_seats(seat_id)` and `booking_seats(seat_id)`, and implemented `reconcileConcert` (`GET /api/events/:id/reconcile`) checking `doubleAllocatedSeats === 0` and exact seat totals.
 - **Verification Performed:**  
-  Verified by `Concurrency #4/#5/#6`, `Concurrency #10` (halfway failure rollback + partial unique index rejection), and `Security & Inventory` tests in `tests/api.test.js` (`8 / 8` passing against Neon PostgreSQL).
+  Verified by `Concurrency #4/#5/#6`, `Concurrency #10` (halfway failure rollback + partial unique index rejection), and `Security & Inventory` tests in `tests/api.test.js` (`8 / 8` passing against Neon PostgreSQL at commit `2f07e23`).
 - **Git Commit:** `2f07e23`
+
+---
+
+## Entry 6 — ConcertBooking Brand Restoration, JWT Revocation, Organiser Delete & Countdown Calibration
+- **Date:** 2026-12-04
+- **Actual AI Prompt Used:**  
+  *"Improve my existing ConcertBooking application ... Keep the name ConcertBooking everywhere. Do not rename it to SeatFort or any other name ... Live website: https://pravalika1020.github.io/Concert-Booking/"*
+- **AI Output & Audit Findings:**  
+  Audited the repository (`git log` up to `2d3ba67`) and live URL, finding leftover branding from a prior rename draft (`sf_token`, `SF-` booking references, demo emails), stateless JWT logout without server-side revocation, missing `DELETE /api/events/:id` endpoint/UI control, client-only `Date.now()` countdown drift on `HoldCheckoutPage.jsx` / `MyBookingsPage.jsx`, unfiltered SSE reloads on `SeatSelectionPage.jsx`, and a static `.github/workflows/static.yml` GitHub Pages deployment (`path: '.'`) serving an obsolete root `index.html` without the Express backend or Vite `dist/`.
+- **Error or Limitation Discovered:**  
+  During test expansion, `confirmHold` correctly returned HTTP `409 HOLD_EXPIRED` (matching the rest of the API) rather than `410`, and raw SQL test setup for `holds` needed explicit Prisma UUID/`updated_at` defaults via `tx.hold.create` to test mid-transaction rollbacks reliably.
+- **Correction Made:**  
+  1. Restored **ConcertBooking** (*"Book Your Seat. Experience the Moment."*), `cb_token` cookie, `CB-` booking references, and `@concertbooking.live` demo accounts across backend, frontend, `package.json`, `docker-compose.yml`, and docs (`prisma/seed.js` migrates legacy demo rows without deleting existing Neon `main` concerts).
+  2. Added `RevokedToken` (`revoked_tokens`) migration `20261204132326_add_revoked_tokens` and `jti` checks in `src/middleware/auth.js` so `POST /api/auth/logout` invalidates active JWTs immediately.
+  3. Added `deleteConcert` (`DELETE /api/events/:id` guarded by organiser ownership and `409` active hold/booking protection), `serverTime` in `GET /api/holds/:id` & `GET /api/bookings/me`, `VITE_API_BASE_URL` support in `client/src/api.js`, and `concertId`-filtered SSE updates in `SeatSelectionPage.jsx` and `ConcertDetailPage.jsx`.
+- **Verification Performed:**  
+  Ran `npm run lint` (`23` JS files passed), `npm run build` (`vite build`, `2229` modules in `4.62s`), and `npm test` against Neon PostgreSQL `test` branch: **`9 / 9` tests passed** in `76.42s`.
+- **Base Git Commits Audited Before This Pass:** `6302f2d`, `2d3ba67`

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
+import { runInTx } from '../src/db/prisma.js';
 import { sweepExpiredHolds } from '../src/services/expiryWorker.js';
 import { reconcileConcert } from '../src/services/concertService.js';
 
@@ -24,7 +25,7 @@ let ctx;
 
 async function resetDb() {
   await ctx.prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE idempotency_records, booking_seats, bookings, hold_seats, holds, seats, concerts, users CASCADE'
+    'TRUNCATE TABLE revoked_tokens, idempotency_records, booking_seats, bookings, hold_seats, holds, seats, concerts, users CASCADE'
   );
 }
 
@@ -553,5 +554,119 @@ describe('ConcertBooking PostgreSQL Functional, Concurrency, Security & Reconcil
       controller.abort();
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+
+  it('revokes JWT on logout, enforces lazy hold expiry on direct confirm, protects concert delete, and rolls back mid-tx errors', async () => {
+    const org = await registerUser('org-ext@test.com', { role: 'organizer' });
+    const otherOrg = await registerUser('org-other@test.com', { role: 'organizer' });
+    const fan = await registerUser('fan-ext@test.com');
+
+    // 1. JWT revocation on logout
+    expect(
+      (await request(ctx.app).get('/api/auth/me').set('Authorization', `Bearer ${fan.token}`)).status
+    ).toBe(200);
+    const logoutRes = await request(ctx.app)
+      .post('/api/auth/logout')
+      .set('Authorization', `Bearer ${fan.token}`);
+    expect(logoutRes.status).toBe(200);
+    expect(
+      (await request(ctx.app).get('/api/auth/me').set('Authorization', `Bearer ${fan.token}`)).status
+    ).toBe(401);
+
+    // Re-authenticate for remaining checks
+    const fanLogin = await request(ctx.app)
+      .post('/api/auth/login')
+      .send({ email: 'fan-ext@test.com', password: 'password123' });
+    expect(fanLogin.status).toBe(200);
+    const fanToken = fanLogin.body.token;
+
+    // 2. Direct lazy expiry inside confirmHold WITHOUT calling sweepExpiredHolds
+    const concert = await createSampleConcert(org.token, { totalCapacity: 6, seatsPerRow: 3 });
+    const availBefore = await request(ctx.app).get(`/api/events/${concert.id}/availability`);
+    const seatIds = availBefore.body.seats.slice(0, 2).map((s) => s.id);
+
+    const holdRes = await request(ctx.app)
+      .post(`/api/events/${concert.id}/holds`)
+      .set('Authorization', `Bearer ${fanToken}`)
+      .send({ seatIds });
+    expect(holdRes.status).toBe(201);
+    const holdId = holdRes.body.hold.id;
+    expect(holdRes.body.hold.seats).toHaveLength(2);
+
+    const holdGet = await request(ctx.app)
+      .get(`/api/holds/${holdId}`)
+      .set('Authorization', `Bearer ${fanToken}`);
+    expect(holdGet.status).toBe(200);
+    expect(holdGet.body.serverTime).toBeTruthy();
+
+    // 3. Organiser DELETE protection while active hold exists
+    expect(
+      (
+        await request(ctx.app)
+          .delete(`/api/events/${concert.id}`)
+          .set('Authorization', `Bearer ${fanToken}`)
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request(ctx.app)
+          .delete(`/api/events/${concert.id}`)
+          .set('Authorization', `Bearer ${otherOrg.token}`)
+      ).status
+    ).toBe(403);
+    const conflictDelete = await request(ctx.app)
+      .delete(`/api/events/${concert.id}`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(conflictDelete.status).toBe(409);
+
+    // Backdate hold expiration WITHOUT calling sweepExpiredHolds
+    await ctx.prisma.$executeRaw`
+      UPDATE holds SET expires_at = NOW() - INTERVAL '5 seconds' WHERE id = ${holdId}::uuid
+    `;
+
+    const confirmExpired = await request(ctx.app)
+      .post(`/api/holds/${holdId}/confirm`)
+      .set('Authorization', `Bearer ${fanToken}`)
+      .set('Idempotency-Key', 'direct-expired-confirm')
+      .send({});
+    expect(confirmExpired.status).toBe(409);
+    expect(confirmExpired.body.code).toBe('HOLD_EXPIRED');
+
+    // Seats must already be released lazily and reconcilable
+    const recAfterExpire = await reconcileConcert(ctx.prisma, concert.id);
+    expect(recAfterExpire.reconciled).toBe(true);
+    expect(recAfterExpire.availableSeats).toBe(6);
+    expect(recAfterExpire.activeHeldSeats).toBe(0);
+
+    // 4. Mid-transaction failure rollback leaves DB clean
+    await expect(
+      runInTx(ctx.prisma, async (tx) => {
+        await tx.hold.create({
+          data: {
+            concertId: concert.id,
+            userId: fan.user.id,
+            status: 'active',
+            totalPriceCents: 150000,
+            expiresAt: new Date(Date.now() + 120_000),
+          },
+        });
+        throw new Error('SIMULATED_MID_TX_ABORT');
+      })
+    ).rejects.toThrow('SIMULATED_MID_TX_ABORT');
+
+    const activeHoldCount = await ctx.prisma.hold.count({
+      where: { concertId: concert.id, status: 'active' },
+    });
+    expect(activeHoldCount).toBe(0);
+
+    // 5. Organiser DELETE succeeds now that no active holds or bookings exist
+    const deletedRes = await request(ctx.app)
+      .delete(`/api/events/${concert.id}`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(deletedRes.status).toBe(200);
+    expect(deletedRes.body.ok).toBe(true);
+
+    const afterDelete = await request(ctx.app).get(`/api/events/${concert.id}`);
+    expect(afterDelete.status).toBe(404);
   });
 });

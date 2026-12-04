@@ -204,7 +204,11 @@ export async function getHoldById(prisma, userId, holdId) {
     throw new AppError(403, 'Forbidden: you do not own this hold.', 'FORBIDDEN');
   }
 
+  const dbNowRows = await prisma.$queryRaw`SELECT NOW() AS now`;
+  const serverTime = dbNowRows?.[0]?.now || new Date();
+
   return {
+    serverTime,
     hold: {
       id: hold.id,
       concertId: hold.concertId,

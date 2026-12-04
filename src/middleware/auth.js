@@ -26,7 +26,7 @@ export function extractToken(req) {
   return null;
 }
 
-export async function resolveUserFromRequest(prisma, req, jwtSecret) {
+export async function resolveAuthSession(prisma, req, jwtSecret) {
   const token = extractToken(req);
   if (!token) return null;
 
@@ -41,13 +41,33 @@ export async function resolveUserFromRequest(prisma, req, jwtSecret) {
     return null;
   }
 
+  if (payload.jti) {
+    const revoked = await prisma.revokedToken.findUnique({
+      where: { jti: String(payload.jti) },
+      select: { jti: true },
+    });
+    if (revoked) {
+      return null;
+    }
+  }
+
   // Always derive identity from authoritative database row, never trust token claims alone
   const user = await prisma.user.findUnique({
     where: { id: String(payload.sub) },
     select: { id: true, email: true, name: true, role: true, createdAt: true },
   });
 
-  return user || null;
+  if (!user) return null;
+  return {
+    user,
+    jti: payload.jti ? String(payload.jti) : null,
+    exp: typeof payload.exp === 'number' ? payload.exp : null,
+  };
+}
+
+export async function resolveUserFromRequest(prisma, req, jwtSecret) {
+  const session = await resolveAuthSession(prisma, req, jwtSecret);
+  return session ? session.user : null;
 }
 
 export function attachOptionalUser(prisma, jwtSecret) {
@@ -87,10 +107,11 @@ export function requireRole(...allowedRoles) {
 }
 
 export function buildAuthCookie(token, isProd = false) {
-  const secure = isProd ? '; Secure' : '';
-  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure}`;
+  const attrs = isProd ? '; SameSite=None; Secure' : '; SameSite=Lax';
+  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly${attrs}; Max-Age=${SESSION_MAX_AGE_SECONDS}`;
 }
 
-export function clearAuthCookie() {
-  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+export function clearAuthCookie(isProd = false) {
+  const attrs = isProd ? '; SameSite=None; Secure' : '; SameSite=Lax';
+  return `${COOKIE_NAME}=; Path=/; HttpOnly${attrs}; Max-Age=0`;
 }

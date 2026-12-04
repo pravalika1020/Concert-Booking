@@ -1,15 +1,15 @@
 # ConcertBooking — Evaluation & Interview Preparation Guide
 
-This guide explains every core engineering concept in **ConcertBooking** clearly so you can defend every architectural, PostgreSQL, security, and testing decision during the **Snovasys Round 2 Technical Challenge**.
+This guide explains every core engineering concept in **ConcertBooking** (*Book Your Seat. Experience the Moment.*) clearly so you can defend every architectural, PostgreSQL, security, and testing decision during the **Snovasys Round 2 Technical Challenge**.
 
 ---
 
 ## 1. Complete Architecture (In Simple Words)
 
 ConcertBooking has three layers:
-1. **Frontend (`client/` -> React + Vite + Tailwind CSS):** Renders the storefront, interactive numbered seat map (`A1`, `A2`, ...), 2-minute countdown timer, My Bookings, and Organiser Dashboard. It never makes authoritative availability or expiry decisions—it only displays what the server returns and subscribes to live Server-Sent Events (`/api/events/stream`).
-2. **Backend (`src/` -> Express 5 + Zod + JWT + bcryptjs):** Validates incoming payloads with Zod (`src/validation/schemas.js`), authenticates users via JWT (`src/middleware/auth.js`), enforces role/ownership rules, and runs a 5-second background hold-expiry worker (`src/services/expiryWorker.js`).
-3. **Database (Neon PostgreSQL 18 + Prisma + Raw SQL locks):** Stores `users`, `concerts`, `seats`, `holds`, `hold_seats`, `bookings`, `booking_seats`, and `idempotency_records`. All seat locking, expiration timestamps (`NOW()`), and uniqueness guarantees live here.
+1. **Frontend (`client/` -> React + Vite + Tailwind CSS):** Renders the storefront, interactive numbered seat map (`A1`, `A2`, ...), 2-minute countdown timer (calibrated to `serverTime`), My Bookings, and Organiser Dashboard. It never makes authoritative availability or expiry decisions—it only displays what the server returns and subscribes to live Server-Sent Events (`/api/events/stream`).
+2. **Backend (`src/` -> Express 5 + Zod + JWT + bcryptjs):** Validates incoming payloads with Zod (`src/validation/schemas.js`), authenticates users via JWT (`src/middleware/auth.js` with `revoked_tokens` server-side logout invalidation), enforces role/ownership rules, and runs a 5-second background hold-expiry worker (`src/services/expiryWorker.js`).
+3. **Database (Neon PostgreSQL 18 + Prisma + Raw SQL locks):** Stores `users`, `concerts`, `seats`, `holds`, `hold_seats`, `bookings`, `booking_seats`, `idempotency_records`, and `revoked_tokens`. All seat locking, expiration timestamps (`NOW()`), and uniqueness guarantees live here.
 
 ---
 
@@ -66,8 +66,8 @@ Three layers of defense work together inside PostgreSQL:
 
 ## 7. Ownership & Authorization (G4)
 
-- Every protected endpoint extracts the JWT (`Authorization: Bearer` or `HttpOnly` cookie), verifies its signature, and queries `users` by `payload.sub`. Any `userId` sent in `req.body` is ignored.
-- Organiser routes (`POST/PUT /api/events`, `GET /api/events/organizer/summary`) require `req.user.role === 'organizer'`, and `PUT` verifies `concert.organizerId === req.user.id`.
+- Every protected endpoint extracts the JWT (`Authorization: Bearer` or `HttpOnly` cookie `cb_token`), verifies its signature, rejects tokens whose `jti` appears in `revoked_tokens` (persisted on `POST /api/auth/logout`), and queries `users` by `payload.sub`. Any `userId` sent in `req.body` is ignored.
+- Organiser routes (`POST/PUT/DELETE /api/events`, `GET /api/events/organizer/summary`) require `req.user.role === 'organizer'`, and `PUT` / `DELETE` verify `concert.organizerId === req.user.id` (`DELETE` also rejects `409` if active holds or confirmed bookings exist).
 - `getHoldById`, `cancelHold`, `confirmHold`, `getBookingById`, and `cancelBooking` verify `record.userId === req.user.id` and return `403 Forbidden` otherwise.
 
 ---

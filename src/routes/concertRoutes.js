@@ -3,6 +3,7 @@ import { validateBody } from '../middleware/validate.js';
 import { createConcertSchema, createHoldSchema, updateConcertSchema } from '../validation/schemas.js';
 import {
   createConcert,
+  deleteConcert,
   getConcertAvailability,
   getConcertById,
   getOrganizerDashboard,
@@ -28,7 +29,13 @@ export function createConcertRouter({
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
-    res.write(`event: connected\ndata: ${JSON.stringify({ serverTime: Date.now() })}\n\n`);
+    res.write(`retry: 4000\nevent: connected\ndata: ${JSON.stringify({ serverTime: Date.now() })}\n\n`);
+
+    if (process.env.VERCEL) {
+      res.end();
+      return;
+    }
+
     sseClients.add(res);
 
     const heartbeat = setInterval(() => {
@@ -94,6 +101,12 @@ export function createConcertRouter({
     validateBody(updateConcertSchema),
     handleUpdate
   );
+
+  router.delete('/:id', requireAuthMiddleware, requireOrganizerMiddleware, async (req, res) => {
+    const result = await deleteConcert(prisma, req.user.id, req.params.id);
+    broadcastInventoryUpdate('concert_deleted', req.params.id);
+    res.json({ ok: true, ...result });
+  });
 
   router.get('/:id/availability', optionalAuthMiddleware, async (req, res) => {
     const data = await getConcertAvailability(prisma, req.params.id, req.user?.id || null);

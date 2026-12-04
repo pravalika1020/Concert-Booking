@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { AppError } from '../middleware/errorHandler.js';
@@ -72,8 +73,30 @@ export function signUserJwt(user, jwtSecret) {
       email: user.email,
       name: user.name,
       role: user.role,
+      jti: crypto.randomUUID(),
     },
     jwtSecret,
     { expiresIn: TOKEN_EXPIRES_IN }
   );
+}
+
+/**
+ * Persists a revoked JWT identifier so logged-out tokens are rejected until expiry.
+ */
+export async function revokeToken(prisma, jti, expSeconds) {
+  if (!jti) return;
+  const expiresAt = expSeconds
+    ? new Date(expSeconds * 1000)
+    : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+  await prisma.revokedToken.upsert({
+    where: { jti: String(jti) },
+    update: { expiresAt },
+    create: { jti: String(jti), expiresAt },
+  });
+
+  // Opportunistically prune already-expired revocation rows.
+  await prisma.revokedToken.deleteMany({
+    where: { expiresAt: { lt: new Date() } },
+  });
 }

@@ -17,13 +17,18 @@ export default function HoldCheckoutPage({ pushToast }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
     apiFetch(`/api/holds/${encodeURIComponent(id)}`)
       .then((res) => {
-        if (active) setHold(res.hold);
+        if (!active) return;
+        setHold(res.hold);
+        if (res.serverTime) {
+          setClockOffsetMs(new Date(res.serverTime).getTime() - Date.now());
+        }
       })
       .catch((err) => {
         if (active) setError(err.message);
@@ -54,7 +59,12 @@ export default function HoldCheckoutPage({ pushToast }) {
       pushToast(err.message, 'error');
       // Refresh authoritative hold state (e.g. if server marked it expired)
       apiFetch(`/api/holds/${encodeURIComponent(id)}`)
-        .then((res) => setHold(res.hold))
+        .then((res) => {
+          setHold(res.hold);
+          if (res.serverTime) {
+            setClockOffsetMs(new Date(res.serverTime).getTime() - Date.now());
+          }
+        })
         .catch(() => {});
     } finally {
       setSubmitting(false);
@@ -79,7 +89,7 @@ export default function HoldCheckoutPage({ pushToast }) {
   if (!hold) return null;
 
   const expiresAtMs = new Date(hold.expiresAt).getTime();
-  const remainingMs = expiresAtMs - nowMs;
+  const remainingMs = expiresAtMs - (nowMs + clockOffsetMs);
   const isExpired = hold.status === 'expired' || (hold.status === 'active' && remainingMs <= 0);
 
   return (

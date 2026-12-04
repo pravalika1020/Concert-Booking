@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { buildAuthCookie, clearAuthCookie } from '../middleware/auth.js';
+import { buildAuthCookie, clearAuthCookie, resolveAuthSession } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { loginSchema, registerSchema } from '../validation/schemas.js';
-import { loginUser, registerUser } from '../services/authService.js';
+import { loginUser, registerUser, revokeToken } from '../services/authService.js';
 
 export function createAuthRouter({ prisma, jwtSecret, authRateLimit, requireAuthMiddleware, isProd }) {
   const router = Router();
@@ -22,8 +22,12 @@ export function createAuthRouter({ prisma, jwtSecret, authRateLimit, requireAuth
     res.json(result);
   });
 
-  router.post('/logout', (_req, res) => {
-    res.setHeader('Set-Cookie', clearAuthCookie());
+  router.post('/logout', async (req, res) => {
+    const session = await resolveAuthSession(prisma, req, jwtSecret);
+    if (session?.jti) {
+      await revokeToken(prisma, session.jti, session.exp);
+    }
+    res.setHeader('Set-Cookie', clearAuthCookie(isProd));
     res.json({ ok: true });
   });
 
