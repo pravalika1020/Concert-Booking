@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { apiFetch, clearAuthToken } from './api.js';
 import Navbar from './components/Navbar.jsx';
 import { LoadingScreen, ToastContainer } from './components/StatusUI.jsx';
@@ -13,6 +13,8 @@ import MyBookingsPage from './pages/MyBookingsPage.jsx';
 import AuthPage from './pages/AuthPage.jsx';
 import OrganizerDashboardPage from './pages/OrganizerDashboardPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
+
+const USE_HASH_ROUTER = import.meta.env.VITE_HASH_ROUTER === 'true';
 
 function ProtectedRoute({ user, booting, children }) {
   if (booting) return <LoadingScreen label="Checking ConcertBooking session..." />;
@@ -47,8 +49,11 @@ export default function App() {
     pushToast('Signed out.', 'info');
   }
 
+  const Router = USE_HASH_ROUTER ? HashRouter : BrowserRouter;
+  const routerProps = USE_HASH_ROUTER ? {} : { basename: import.meta.env.BASE_URL };
+
   return (
-    <BrowserRouter basename={import.meta.env.BASE_URL}>
+    <Router {...routerProps}>
       <div className="flex min-h-screen flex-col bg-zinc-950 text-zinc-100">
         <Navbar user={user} onLogout={handleLogout} />
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-8 sm:px-6">
@@ -109,6 +114,6 @@ export default function App() {
         </footer>
         <ToastContainer toasts={toasts} />
       </div>
-    </BrowserRouter>
+    </Router>
   );
 }
