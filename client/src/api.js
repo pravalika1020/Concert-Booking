@@ -49,14 +49,15 @@ export function getConfirmIdempotencyKey(holdId) {
 
 export async function apiFetch(path, options = {}) {
   const token = getAuthToken();
+  const { headers: customHeaders, ...restOptions } = options;
   const res = await fetch(apiUrl(path), {
     credentials: API_BASE_URL ? 'include' : 'same-origin',
+    ...restOptions,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {}),
+      ...(customHeaders || {}),
     },
-    ...options,
   });
 
   const data = await res.json().catch(() => ({}));
